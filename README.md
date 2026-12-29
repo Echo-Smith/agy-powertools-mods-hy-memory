@@ -81,16 +81,19 @@ cd agy-powertools-mods-hy-memory
 ## 运行时范围与安全透明披露（遵循 `COMPANION_PLUGINS.md`）
 
 1. **本地文件访问范围**：
-   - **写入**：仅限 `~/.gemini/antigravity/plugin_data/agy-powertools-mods-hy-memory/`（`settings.json` 权限 `0600`、`runtime.json` 权限 `0600`、状态、队列、隔离 Python venv、SQLite/Chroma 向量库、无损快照与轮转日志）以及当前对话的 `artifactDirectoryPath/scratch/.hy_memory_hook_state.json`（防重与增量字节偏移游标）。
+   - **写入**：仅限 `~/.gemini/antigravity/plugin_data/agy-powertools-mods-hy-memory/`（`settings.json` 权限 `0600`、`runtime.json` 权限 `0600`、状态、队列、隔离 Python venv、SQLite/Chroma 向量库、无损快照与轮转日志）以及当前对话的 `artifactDirectoryPath/scratch/.hy_memory_hook_state.json`（防重与增量字节偏移游标）；本地 ONNX 嵌入模型由 `chromadb` 缓存于 `~/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx`（Windows：`%USERPROFILE%\.cache\chroma\onnx_models\all-MiniLM-L6-v2\onnx`）。
    - **只读**：可选只读读取 `~/.gemini/antigravity/plugin_data/agy-powertools/ai-providers.json`（仅 `id` / `name` / `protocol` / `baseUrl` / `models` 非敏感元数据）与当前会话的 `transcriptPath`（供 `Stop` Hook 增量读取）。
-   - **绝不触碰**：不修改 `app.asar` 或 Antigravity 安装目录；不修改 `agy-powertools/` 目录与 Powertools 的任何配置或系统钥匙串；不读写 `~/.gemini/config/config.json` 或任何 OAuth Refresh Token。
-2. **注册的 Antigravity 扩展点**：
-   - **Sidecar**：`sidecars/memory/sidecar.json`（127.0.0.1 令牌鉴权回环守护 API 与右侧极简 Web UI）。
+   - **绝不触碰**：不修改 `app.asar` 或 Antigravity 安装目录；不修改 `agy-powertools/` 目录与 Powertools 的任何配置或系统钥匙串；不读写 `~/.gemini/config/config.json` 或任何 OAuth Refresh Token；**自定义模型 Base URL 未填写密钥时绝不自动发送环境变量 `OPENAI_API_KEY`**（仅官方 `https://api.openai.com` 允许回退）。
+2. **注册的 Antigravity 扩展点与本地服务安全**：
+   - **Sidecar**：`sidecars/memory/sidecar.json`（127.0.0.1 令牌鉴权回环守护 API + 极简 Web UI）。底层 Python 桥接服务（`sidecars/memory/hy_bridge.py`）同样监听 `127.0.0.1` 并强制校验每次启动生成的 256 位随机令牌（`HY_MEMORY_BRIDGE_TOKEN`），剥离所有通配符 CORS 响应头并拒绝 `OPTIONS` 预检请求（返回 `403`）。
    - **MCP Server**：`mcp_config.json`（`hy-memory`，提供 9 个 `hy_memory_*` 工具）。
    - **Lifecycle Hooks**：`hooks.json`（`SessionStart`、`PreInvocation`、`Stop`，所有异常均 fail-open 返回 `{}`）。
    - **Rules & Skill**：`rules/AGENTS.md` 与 `skills/hy-memory/SKILL.md`。
-3. **外部网络请求**：
-   - 仅在用户点击首次初始化时访问 PyPI 下载 `hy-memory==2.0.17` 与本地 ONNX 嵌入模型；以及在用户显式配置 `pro`/`ultra` 远程 LLM 或远程 Embedding 时访问用户指定的 Base URL。零遥测、零静默远程脚本执行。
+3. **外部网络请求与依赖锁定**：
+   - **仅在用户手动点击侧边栏「启动」时**才会触发初始化安装（打开面板或自动刷新绝不静默下载）。
+   - Python 依赖通过 [sidecars/memory/requirements.lock](sidecars/memory/requirements.lock) 锁定全部传递依赖的 SHA-256 校验值，并使用 `--require-hashes --no-deps` 从 PyPI 校验安装。
+   - 本地 ONNX 嵌入模型首次向量化时由 `chromadb` 从官方地址 `https://chroma-onnx-models.s3.amazonaws.com/all-MiniLM-L6-v2/onnx.tar.gz` 下载并缓存至上述 `~/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx`。
+   - `pro`/`ultra` 模式或远程 Embedding 仅访问用户显式配置的 Base URL。零遥测、零静默远程脚本执行。
 
 ---
 

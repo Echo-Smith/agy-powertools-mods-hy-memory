@@ -8,6 +8,7 @@ Runs Tencent Hy-Memory SDK's stdlib HTTP server on 127.0.0.1 with:
 
 from __future__ import annotations
 
+import hmac
 import os
 import sys
 import threading
@@ -111,9 +112,53 @@ def install_bridge_routes() -> None:
     from hy_memory import server as sdk_server
 
     base = sdk_server.MemoryHTTPHandler
+    expected_token = os.getenv("HY_MEMORY_BRIDGE_TOKEN", "").strip()
 
     class BridgeHandler(base):
+        def end_headers(self):
+            # Strip any wildcard CORS headers the underlying SDK server may inject.
+            if hasattr(self, "_headers_buffer") and isinstance(self._headers_buffer, list):
+                self._headers_buffer = [
+                    line
+                    for line in self._headers_buffer
+                    if not line.lower().startswith(b"access-control-allow-")
+                ]
+            return super().end_headers()
+
+        def _is_authorized(self) -> bool:
+            if not expected_token:
+                return False
+            auth = (self.headers.get("Authorization") or "").strip()
+            provided = auth[7:].strip() if auth.startswith("Bearer ") else (self.headers.get("X-Hy-Memory-Bridge-Token") or "").strip()
+            if not provided:
+                return False
+            return hmac.compare_digest(provided.encode("utf-8"), expected_token.encode("utf-8"))
+
+        def _reject_unauthorized(self):
+            return sdk_server._json_response(self, 401, {"error": "unauthorized"})
+
+        def do_OPTIONS(self):  # noqa: N802
+            # Disallow cross-origin browser preflight requests entirely.
+            return sdk_server._json_response(self, 403, {"error": "cors_forbidden"})
+
+        def do_GET(self):  # noqa: N802
+            if not self._is_authorized():
+                return self._reject_unauthorized()
+            return super().do_GET()
+
+        def do_PUT(self):  # noqa: N802
+            if not self._is_authorized():
+                return self._reject_unauthorized()
+            return super().do_PUT()
+
+        def do_DELETE(self):  # noqa: N802
+            if not self._is_authorized():
+                return self._reject_unauthorized()
+            return super().do_DELETE()
+
         def do_POST(self):  # noqa: N802
+            if not self._is_authorized():
+                return self._reject_unauthorized()
             path = self.path.split("?")[0].rstrip("/")
             if not path.startswith("/bridge/"):
                 return super().do_POST()
@@ -183,10 +228,21 @@ def install_bridge_routes() -> None:
             num = default
         return max(low, min(high, num))
 
+    def _extract_rows(page):
+        if not isinstance(page, dict):
+            return []
+        if isinstance(page.get("memories"), list):
+            return page["memories"]
+        if isinstance(page.get("vdb"), dict) and isinstance(page["vdb"].get("memories"), list):
+            return page["vdb"]["memories"]
+        return []
+
     def _list(client, body):
+        limit = _clamp_int(body.get("limit"), 50, 1, 500)
+        offset = _clamp_int(body.get("offset"), 0, 0, 100_000)
         kwargs = {
-            "limit": _clamp_int(body.get("limit"), 50, 1, 500),
-            "offset": _clamp_int(body.get("offset"), 0, 0, 100_000),
+            "limit": limit,
+            "offset": offset,
             "order": body.get("order") or "desc",
         }
         user_ids = _names(body, "user_ids", "user_id")
@@ -200,19 +256,36 @@ def install_bridge_routes() -> None:
             kwargs["session_ids"] = session_ids
         if body.get("layers"):
             kwargs["layers"] = body["layers"]
-        elif os.getenv("MEMORY_MODE", "lite").strip().lower() == "lite":
-            # Lite mode writes l1_raw; include all layers so list/counts see lite memories
-            kwargs["layers"] = ["l0_basic", "l1_raw", "l2_memory", "l3_summary"]
         if body.get("statuses"):
             kwargs["statuses"] = body["statuses"]
         kwargs["scene"] = body.get("scene") or "all"
-        try:
+
+        if body.get("layers") or os.getenv("MEMORY_MODE", "lite").strip().lower() != "lite":
             return client.list_memories(**kwargs)
+
+        # In lite mode, writes are stored in l1_raw while SDK default list_memories()
+        # returns only l2_memory. Merge both so lite memories are always visible in list/counts.
+        base_page = client.list_memories(**kwargs)
+        raw_kwargs = {**kwargs, "scene": "chat", "layers": ["l1_raw"], "limit": min(500, limit + offset), "offset": 0}
+        try:
+            raw_page = client.list_memories(**raw_kwargs)
         except Exception:
-            if "layers" in kwargs and not body.get("layers"):
-                kwargs.pop("layers", None)
-                return client.list_memories(**kwargs)
-            raise
+            return base_page
+
+        merged = []
+        seen = set()
+        for row in _extract_rows(raw_page) + _extract_rows(base_page):
+            if not isinstance(row, dict):
+                continue
+            mid = str(row.get("memory_id") or row.get("id") or "")
+            if mid and mid in seen:
+                continue
+            if mid:
+                seen.add(mid)
+            merged.append(row)
+        merged.sort(key=lambda r: float(r.get("gmt_modified") or r.get("gmt_created") or r.get("memory_at") or 0), reverse=(kwargs["order"] != "asc"))
+        sliced = merged[offset : offset + limit]
+        return {"memories": sliced, "total": len(merged), "limit": limit, "offset": offset, "scene": kwargs["scene"]}
 
     _session_map_by_user = {}
 
@@ -224,26 +297,20 @@ def install_bridge_routes() -> None:
             return cached["map"]
         mapping = {}
         try:
-            list_kwargs = {"user_ids": list(cache_key), "limit": 500, "offset": 0, "scene": "chat"}
+            pages = [client.list_memories(user_ids=list(cache_key), limit=500, offset=0, scene="chat")]
             if os.getenv("MEMORY_MODE", "lite").strip().lower() == "lite":
-                list_kwargs["layers"] = ["l0_basic", "l1_raw", "l2_memory", "l3_summary"]
-            try:
-                page = client.list_memories(**list_kwargs)
-            except Exception:
-                list_kwargs.pop("layers", None)
-                page = client.list_memories(**list_kwargs)
-            rows = page.get("memories") if isinstance(page, dict) else page
-            if isinstance(rows, dict):
-                rows = rows.get("memories") or rows.get("normal") or []
-            if isinstance(page, dict) and isinstance(page.get("vdb"), dict):
-                rows = page["vdb"].get("memories") or rows
-            for row in rows or []:
-                if not isinstance(row, dict):
-                    continue
-                memory_id = row.get("memory_id") or row.get("id")
-                session_id = row.get("session_id")
-                if memory_id and session_id:
-                    mapping[str(memory_id)] = str(session_id)
+                try:
+                    pages.append(client.list_memories(user_ids=list(cache_key), limit=500, offset=0, scene="chat", layers=["l1_raw"]))
+                except Exception:
+                    pass
+            for page in pages:
+                for row in _extract_rows(page):
+                    if not isinstance(row, dict):
+                        continue
+                    memory_id = row.get("memory_id") or row.get("id")
+                    session_id = row.get("session_id")
+                    if memory_id and session_id:
+                        mapping[str(memory_id)] = str(session_id)
         except Exception:
             mapping = cached["map"] if cached else {}
         if len(_session_map_by_user) > 16:

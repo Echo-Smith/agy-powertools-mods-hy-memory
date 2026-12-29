@@ -82,16 +82,19 @@ After installing:
 ## Runtime Scope & Security Disclosure (`COMPANION_PLUGINS.md`)
 
 1. **Filesystem Scope**:
-   - **Writes**: Strictly confined to `~/.gemini/antigravity/plugin_data/agy-powertools-mods-hy-memory/` (`settings.json` mode `0600`, `runtime.json` mode `0600`, state, capture queue, isolated Python venv, SQLite/Chroma vector store, lossless snapshots, and rotated logs) plus `artifactDirectoryPath/scratch/.hy_memory_hook_state.json` (dedup & incremental byte-offset cursor).
+   - **Writes**: Strictly confined to `~/.gemini/antigravity/plugin_data/agy-powertools-mods-hy-memory/` (`settings.json` mode `0600`, `runtime.json` mode `0600`, state, capture queue, isolated Python venv, SQLite/Chroma vector store, lossless snapshots, and rotated logs) plus `artifactDirectoryPath/scratch/.hy_memory_hook_state.json` (dedup & incremental byte-offset cursor). The bundled local ONNX model is cached by `chromadb` at `~/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx` (`%USERPROFILE%\.cache\chroma\onnx_models\all-MiniLM-L6-v2\onnx` on Windows).
    - **Reads (read-only)**: Optional read-only access to `~/.gemini/antigravity/plugin_data/agy-powertools/ai-providers.json` (non-secret metadata only: `id`, `name`, `protocol`, `baseUrl`, `models`) and the active conversation's `transcriptPath` (incremental byte-offset reads in the `Stop` hook).
-   - **Never Touches**: Never patches `app.asar` or Antigravity binaries; never modifies `agy-powertools/` or reads Powertools OS keyring entries; never reads/writes `~/.gemini/config/config.json` or any OAuth Refresh Tokens.
-2. **Registered Antigravity Extensions**:
-   - **Sidecar**: `sidecars/memory/sidecar.json` (loopback `127.0.0.1` token-authenticated daemon API + right-pane Web UI).
+   - **Never Touches**: Never patches `app.asar` or Antigravity binaries; never modifies `agy-powertools/` or reads Powertools OS keyring entries; never reads/writes `~/.gemini/config/config.json` or any OAuth Refresh Tokens. **`OPENAI_API_KEY` is never auto-forwarded to custom non-OpenAI base URLs** (only official `https://api.openai.com`).
+2. **Registered Antigravity Extensions & Local Server Hardening**:
+   - **Sidecar**: `sidecars/memory/sidecar.json` (loopback `127.0.0.1` token-authenticated daemon API + right-pane Web UI). The internal Python bridge (`sidecars/memory/hy_bridge.py`) also binds strictly to `127.0.0.1`, enforces a per-launch 256-bit random bearer token (`HY_MEMORY_BRIDGE_TOKEN`) on every route via constant-time comparison, strips wildcard CORS headers, and rejects `OPTIONS` preflight requests (`403`).
    - **MCP Server**: `mcp_config.json` (`hy-memory`, exposing 9 `hy_memory_*` tools).
    - **Lifecycle Hooks**: `hooks.json` (`SessionStart`, `PreInvocation`, `Stop` — all fail open returning `{}`).
    - **Rules & Skill**: `rules/AGENTS.md` and `skills/hy-memory/SKILL.md`.
-3. **Outbound Network**:
-   - Contacts PyPI only during explicit first-run venv bootstrap to install `hy-memory==2.0.17` and the local ONNX model, plus any remote LLM/Embedding endpoint explicitly configured by the user. Zero telemetry and zero unverified remote code execution.
+3. **Outbound Network & Hash-Locked Dependencies**:
+   - **Explicit opt-in download only**: Opening the panel or background refreshes never trigger Python package downloads. Installation runs strictly when the user clicks **Start**.
+   - All transitive Python dependencies are pinned with SHA-256 hashes in [sidecars/memory/requirements.lock](sidecars/memory/requirements.lock) and installed with `--require-hashes --no-deps` from PyPI.
+   - On first local embedding, `chromadb` downloads the official MiniLM ONNX archive from `https://chroma-onnx-models.s3.amazonaws.com/all-MiniLM-L6-v2/onnx.tar.gz` into `~/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx`.
+   - In `pro`/`ultra` or remote embedding mode, outbound requests go solely to the user-configured base URL. Zero telemetry and zero unverified remote code execution.
 
 ---
 

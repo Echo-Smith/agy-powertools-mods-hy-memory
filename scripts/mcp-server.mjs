@@ -11,7 +11,7 @@ import { callDaemon } from '../lib/daemon.mjs'
 
 const SERVER_INFO = {
   name: 'agy-powertools-mods-hy-memory',
-  version: '0.1.0',
+  version: '0.1.1',
 }
 
 export const TOOLS = [

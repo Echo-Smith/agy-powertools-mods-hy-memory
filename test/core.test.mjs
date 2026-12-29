@@ -6,8 +6,9 @@ import test from 'node:test'
 import { createCaptureEngine, buildCaptureBatch, isTrivialUserText, looksSensitive } from '../lib/capture.mjs'
 import { createMemoryOps } from '../lib/ops.mjs'
 import { mergeSettings } from '../lib/settings.mjs'
-import { buildModelEnv, readPowertoolsProviders, resolveModelRoute } from '../lib/model.mjs'
+import { buildModelEnv, isOfficialOpenAiBaseUrl, readPowertoolsProviders, resolveModelRoute } from '../lib/model.mjs'
 import { lexicalScore, lexicalTokens, neutralize, renderRecall, selectRecall } from '../lib/recall.mjs'
+import { REQUIREMENTS_LOCK, Sidecar, systemPythonCandidates } from '../lib/sidecar.mjs'
 import { contentHash, inferTier, pickScene, projectKey, recallPlan, writeScope } from '../lib/tiers.mjs'
 
 test('tiers: three-tier scoping and automatic tier inference', () => {
@@ -170,10 +171,54 @@ test('model: read-only Powertools provider metadata discovery without touching s
 
     const route = resolveModelRoute({ llm: { baseURL: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKeyEnv: 'TEST_KEY' } }, { TEST_KEY: 'abc' })
     assert.equal(route.apiKey, 'abc')
+
+    // Security: custom non-OpenAI baseURL must NEVER inherit OPENAI_API_KEY
+    const customNoKey = resolveModelRoute(
+      { llm: { baseURL: 'https://custom.example.com/v1', model: 'm1' } },
+      { OPENAI_API_KEY: 'sk-should-never-leak' },
+    )
+    assert.equal(customNoKey.apiKey, '')
+    assert.equal(isOfficialOpenAiBaseUrl('https://custom.example.com/v1'), false)
+    assert.equal(isOfficialOpenAiBaseUrl('https://api.openai.com/v1'), true)
+
+    // Official OpenAI baseURL may use OPENAI_API_KEY
+    const officialRoute = resolveModelRoute(
+      { llm: { baseURL: 'https://api.openai.com/v1', model: 'gpt-4.1-mini' } },
+      { OPENAI_API_KEY: 'sk-official-ok' },
+    )
+    assert.equal(officialRoute.apiKey, 'sk-official-ok')
+
     const env = buildModelEnv(route, { mode: 'pro', llm: { disableReasoning: true }, embedding: { mode: 'local' } })
     assert.equal(env.HY_MEMORY_LOCAL_EMBED, '1')
     assert.equal(env.MEMORY_EMBEDDING_DIMS, '384')
     assert.equal(env.MEMORY_LLM_MODEL, 'deepseek-chat')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('sidecar: refuses auto-install without allowInstall, provides hash-locked requirements, and includes Windows py/python', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-sidecar-gate-'))
+  try {
+    const sidecar = new Sidecar({
+      settings: () => ({ enabled: true, mode: 'lite' }),
+      env: { ...process.env, AGY_HY_MEMORY_DATA_DIR: dir },
+    })
+    await assert.rejects(
+      () => sidecar.ensureStarted({ allowInstall: false }),
+      (err) => err?.code === 'venv_not_initialized',
+    )
+    assert.equal(sidecar.status().state, 'idle')
+
+    const winCandidates = systemPythonCandidates('win32').map((c) => `${c.command} ${c.args.join(' ')}`.trim())
+    assert.ok(winCandidates.includes('py -3.12'))
+    assert.ok(winCandidates.includes('py -3'))
+    assert.ok(winCandidates.includes('python'))
+
+    const { readFileSync } = await import('node:fs')
+    const lockText = readFileSync(REQUIREMENTS_LOCK, 'utf8')
+    assert.ok(lockText.includes('hy-memory==2.0.17'))
+    assert.ok(lockText.includes('--hash=sha256:'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

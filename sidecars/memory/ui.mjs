@@ -491,6 +491,10 @@ export function renderSidecarHtml({ version = '0.1.0', token = '' } = {}) {
       }
 
       async function refreshMemories() {
+        if (state.status?.sidecar?.state !== 'ready') {
+          state.allItems = [];
+          return;
+        }
         const q = state.searchQuery.trim();
         const tasks = [
           api('POST', '/api/memory/list', { tier: 'personal', query: q, limit: 100, offset: 0 }).catch(() => ({ items: [] })),
