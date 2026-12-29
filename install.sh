@@ -7,7 +7,7 @@ TARGET_DIR="${HOME}/.gemini/config/plugins/${PLUGIN_ID}"
 
 mkdir -p "${TARGET_DIR}"
 
-for item in plugin.json package.json mcp_config.json hooks.json LICENSE README.md assets bridge lib rules scripts sidecars skills; do
+for item in plugin.json package.json mcp_config.json hooks.json LICENSE README.md assets lib rules scripts sidecars skills; do
   if [ -e "${SRC_DIR}/${item}" ]; then
     rm -rf "${TARGET_DIR:?}/${item}"
     cp -R "${SRC_DIR}/${item}" "${TARGET_DIR}/${item}"

@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 
 $Items = @(
   "plugin.json", "package.json", "mcp_config.json", "hooks.json",
-  "LICENSE", "README.md", "assets", "bridge", "lib", "rules",
+  "LICENSE", "README.md", "assets", "lib", "rules",
   "scripts", "sidecars", "skills"
 )
 
