@@ -30,11 +30,19 @@ External three-tier long-term memory plugin for Antigravity 2.0 powered by [Tenc
 
 ## Installation & First Run
 
+### Option 1: Ask Antigravity to Install (Recommended)
+
+Copy and send this prompt to Antigravity — it will follow [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) to install, verify, and return the one-click enable link:
+
+```text
+Read https://github.com/Echo-Smith/agy-powertools-mods-hy-memory/blob/main/docs/INSTALL_AGENT.md and install the Hy-Memory for Antigravity plugin for me.
+```
+
 ### Prerequisites
 - **Node.js** `>= 20`
 - **Python** `3.11+` or **[uv](https://docs.astral.sh/uv/)** (no need to pre-install `hy-memory`; the plugin creates an isolated venv automatically on first start)
 
-### Install (side-by-side with `agy-powertools`, or standalone)
+### Option 2: Manual Terminal Install (side-by-side with `agy-powertools`, or standalone)
 
 **macOS / Linux:**
 ```bash

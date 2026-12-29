@@ -29,11 +29,19 @@
 
 ## 安装与初次使用
 
+### 方式一：一句提示词交给 Antigravity 自动安装（最推荐）
+
+直接复制下面这句话发给 Antigravity，它会自动按 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) 完成跨平台安装、校验并给出启用链接：
+
+```text
+请阅读 https://github.com/Echo-Smith/agy-powertools-mods-hy-memory/blob/main/docs/INSTALL_AGENT.md 并帮我安装 Hy-Memory for Antigravity 插件。
+```
+
 ### 前置环境
 - **Node.js** `>= 20`
 - **Python** `3.11+` 或 **[uv](https://docs.astral.sh/uv/)**（首次启动自动创建隔离虚拟环境并安装 `hy-memory==2.0.17`，无需手动安装框架）
 
-### 安装（与 `agy-powertools` 平级并排存放，也可脱离 Powertools 单独使用）
+### 方式二：终端手动安装（与 `agy-powertools` 平级并排存放，也可脱离 Powertools 单独使用）
 
 **macOS / Linux：**
 ```bash
