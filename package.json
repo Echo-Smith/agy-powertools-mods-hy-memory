@@ -1,0 +1,24 @@
+{
+  "name": "agy-powertools-mods-hy-memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "author": "Echo-Smith",
+  "description": "External three-tier long-term memory plugin for Antigravity 2.0, compatible with Agy Powertools companion plugin guidelines.",
+  "homepage": "https://github.com/Echo-Smith/agy-powertools-mods-hy-memory#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Echo-Smith/agy-powertools-mods-hy-memory.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Echo-Smith/agy-powertools-mods-hy-memory/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check lib/paths.mjs && node --check lib/settings.mjs && node --check lib/tiers.mjs && node --check lib/client.mjs && node --check lib/sidecar.mjs && node --check lib/ops.mjs && node --check lib/recall.mjs && node --check lib/capture.mjs && node --check lib/daemon.mjs && node --check sidecars/memory/main.mjs && node --check scripts/mcp-server.mjs && node --check scripts/hook-runner.mjs"
+  }
+}
